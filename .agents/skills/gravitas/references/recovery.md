@@ -37,7 +37,7 @@ When resuming after interruption:
 4. Read evidence.jsonl -- understand what has been verified
 5. Read failures.jsonl -- do not retry listed approaches
 6. Resume from next_action in state.json
-7. Do NOT re-read files that state.json shows were already read and acted upon
+7. Re-read failed or changed targets after interruption, model switch, or failure resolution. Confirm their recorded content hash when available.
 
 ## Failure Log: .gravitas/sessions/<task-id>/failures.jsonl
 
@@ -45,9 +45,13 @@ When resuming after interruption:
 
 Before retrying anything, check this log.
 
+## Bounded Failure-Guided Recovery
+
+Record a hypothesis, the acceptance criterion it affects, and the exact reproducer in the active plan ledger. Run the reproducer before a changed, scoped patch and again after it. Record each result and point to its evidence. Classify a failed attempt, such as incomplete requirements, the wrong context, environment failure, or a regression, before selecting another diagnosis or patch. A passing reproducer still requires fresh evidence from the criterion's relevant validators.
+
 ## What NOT to Do After Interruption
 
-- Do not re-read files already documented as read in state.json
+- Treat prior reads as current only when their content is still current. Re-read affected files before mutating or claiming completion.
 - Do not re-attempt approaches listed in failures.jsonl
 - Do not re-implement work shown complete in the evidence ledger
 - Do not start over from scratch if more than 50% of criteria are complete
@@ -60,4 +64,4 @@ If recovery leads to the same failure repeatedly:
 - Verification cycles >3: report blocked, request user input
 - System failure: stop cleanly, preserve state, report
 
-The circuit breaker prevents the Stop hook from creating infinite loops.
+Apply the circuit breaker during inline execution and record the stopping point in the ledger.

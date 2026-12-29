@@ -5,7 +5,7 @@
 # Usage: ./scripts/run-checks.sh [project-root]
 #
 # This script auto-detects the project type and runs appropriate checks.
-# Exit code 0 = all checks passed. Non-zero = failures detected.
+# Exit codes: 0 = passed, 1 = failed, 2 = unverified.
 
 set -euo pipefail
 
@@ -17,6 +17,17 @@ echo "Project root: $(pwd)"
 echo ""
 
 FAILED=0
+PASSED=0
+UNVERIFIED=0
+
+skip_required() {
+    echo "UNVERIFIED: $1"
+    UNVERIFIED=1
+}
+
+has_npm_script() {
+    command -v node &>/dev/null && node -e 'process.exit(typeof require("./package.json").scripts?.[process.argv[1]] === "string" ? 0 : 1)' "$1"
+}
 
 # --- Detect project type and run checks ---
 
@@ -24,40 +35,46 @@ FAILED=0
 if [ -f "package.json" ]; then
     echo "--- Node.js project detected ---"
 
-    if [ -f "tsconfig.json" ] && command -v npx &>/dev/null; then
+    if [ -f "tsconfig.json" ]; then
         echo "Running type check..."
-        if npx tsc --noEmit 2>&1; then
+        if npx --no-install tsc --noEmit 2>&1; then
             echo "✓ Type check passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Type check failed"
             FAILED=1
         fi
     fi
 
-    if command -v npm &>/dev/null && grep -q '"lint"' package.json; then
+    if has_npm_script lint; then
         echo "Running linter..."
         if npm run lint 2>&1; then
             echo "✓ Lint passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Lint failed"
             FAILED=1
         fi
     fi
 
-    if command -v npm &>/dev/null && grep -q '"test"' package.json; then
+    if has_npm_script test; then
         echo "Running tests..."
         if npm test 2>&1; then
             echo "✓ Tests passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Tests failed"
             FAILED=1
         fi
+    else
+        skip_required "No package.json test script was found"
     fi
 
-    if command -v npm &>/dev/null && grep -q '"build"' package.json; then
+    if has_npm_script build; then
         echo "Running build..."
         if npm run build 2>&1; then
             echo "✓ Build passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Build failed"
             FAILED=1
@@ -80,11 +97,19 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ] || [ -f "requirements.txt" ]; th
 
     if command -v $PYTHON_CMD &>/dev/null; then
         echo "Running syntax check..."
-        if $PYTHON_CMD -m py_compile $(find . -name "*.py" -not -path "./.venv/*" -not -path "./venv/*" | head -20) 2>&1; then
-            echo "✓ Syntax check passed"
-        else
-            echo "✗ Syntax check failed"
-            FAILED=1
+        files=()
+        while IFS= read -r -d '' file; do
+            files+=("$file")
+            if ((${#files[@]} >= 20)); then break; fi
+        done < <(find . -name "*.py" -not -path "./.venv/*" -not -path "./venv/*" -print0)
+        if ((${#files[@]} > 0)); then
+            if "$PYTHON_CMD" -m py_compile "${files[@]}" 2>&1; then
+                echo "Python syntax check passed (up to 20 files)"
+                PASSED=$((PASSED + 1))
+            else
+                echo "Python syntax check failed"
+                FAILED=1
+            fi
         fi
     fi
 
@@ -92,24 +117,33 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ] || [ -f "requirements.txt" ]; th
         echo "Running tests with pytest..."
         if pytest 2>&1; then
             echo "✓ Tests passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Tests failed"
             FAILED=1
         fi
-    elif command -v $PYTHON_CMD &>/dev/null && [ -d "tests" ]; then
+    elif command -v "$PYTHON_CMD" &>/dev/null && [ -d "tests" ]; then
         echo "Running tests with unittest..."
-        if $PYTHON_CMD -m unittest discover -s tests -v 2>&1; then
-            echo "✓ Tests passed"
+        if output=$("$PYTHON_CMD" -m unittest discover -s tests -v 2>&1); then
+            echo "$output"
+            if grep -q '^Ran 0 tests' <<< "$output"; then
+                skip_required "unittest discovered no tests"
+            else
+                PASSED=$((PASSED + 1))
+            fi
         else
-            echo "✗ Tests failed"
+            echo "$output"
             FAILED=1
         fi
+    else
+        skip_required "No Python test runner or test directory was found"
     fi
 
     if command -v ruff &>/dev/null; then
         echo "Running linter..."
         if ruff check . 2>&1; then
             echo "✓ Lint passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Lint failed"
             FAILED=1
@@ -125,6 +159,7 @@ if [ -f "Cargo.toml" ]; then
         echo "Running cargo check..."
         if cargo check 2>&1; then
             echo "✓ Check passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Check failed"
             FAILED=1
@@ -133,6 +168,7 @@ if [ -f "Cargo.toml" ]; then
         echo "Running tests..."
         if cargo test 2>&1; then
             echo "✓ Tests passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Tests failed"
             FAILED=1
@@ -141,6 +177,7 @@ if [ -f "Cargo.toml" ]; then
         echo "Running clippy..."
         if cargo clippy -- -D warnings 2>&1; then
             echo "✓ Clippy passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Clippy failed"
             FAILED=1
@@ -156,6 +193,7 @@ if [ -f "go.mod" ]; then
         echo "Running go vet..."
         if go vet ./... 2>&1; then
             echo "✓ Vet passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Vet failed"
             FAILED=1
@@ -164,6 +202,7 @@ if [ -f "go.mod" ]; then
         echo "Running tests..."
         if go test ./... 2>&1; then
             echo "✓ Tests passed"
+            PASSED=$((PASSED + 1))
         else
             echo "✗ Tests failed"
             FAILED=1
@@ -171,11 +210,197 @@ if [ -f "go.mod" ]; then
     fi
 fi
 
+# Kotlin (Gradle / Android / Maven)
+if [ -f "build.gradle.kts" ] || [ -f "settings.gradle.kts" ] || { [ -f "build.gradle" ] && find . -name "*.kt" -not -path "./.git/*" -print -quit 2>/dev/null | grep -q .; } || { [ -f "pom.xml" ] && find . -name "*.kt" -not -path "./.git/*" -print -quit 2>/dev/null | grep -q .; }; then
+    echo "--- Kotlin project detected ---"
+
+    if [ -x "./gradlew" ]; then
+        GRADLE_CMD="./gradlew"
+    elif command -v gradle &>/dev/null; then
+        GRADLE_CMD="gradle"
+    else
+        GRADLE_CMD=""
+    fi
+
+    if [ -n "$GRADLE_CMD" ]; then
+        if grep -q "detekt" build.gradle build.gradle.kts 2>/dev/null; then
+            echo "Running detekt..."
+            if $GRADLE_CMD detekt 2>&1; then
+                echo "✓ Detekt passed"
+                PASSED=$((PASSED + 1))
+            else
+                echo "✗ Detekt failed"
+                FAILED=1
+            fi
+        elif grep -q "ktlint" build.gradle build.gradle.kts 2>/dev/null; then
+            echo "Running ktlintCheck..."
+            if $GRADLE_CMD ktlintCheck 2>&1; then
+                echo "✓ ktlintCheck passed"
+                PASSED=$((PASSED + 1))
+            else
+                echo "✗ ktlintCheck failed"
+                FAILED=1
+            fi
+        fi
+
+        echo "Running tests..."
+        if grep -q "com.android" build.gradle build.gradle.kts 2>/dev/null || [ -f "AndroidManifest.xml" ] || [ -f "src/main/AndroidManifest.xml" ]; then
+            if $GRADLE_CMD testDebugUnitTest 2>&1; then
+                echo "✓ Tests passed"
+                PASSED=$((PASSED + 1))
+            else
+                echo "✗ Tests failed"
+                FAILED=1
+            fi
+        elif $GRADLE_CMD test 2>&1; then
+            echo "✓ Tests passed"
+            PASSED=$((PASSED + 1))
+        else
+            echo "✗ Tests failed"
+            FAILED=1
+        fi
+    elif [ -f "pom.xml" ]; then
+        echo "Running tests with Maven..."
+        if [ -x "./mvnw" ]; then
+            MVN_CMD="./mvnw"
+        else
+            MVN_CMD="mvn"
+        fi
+        if $MVN_CMD test 2>&1; then
+            echo "✓ Tests passed"
+            PASSED=$((PASSED + 1))
+        else
+            echo "✗ Tests failed"
+            FAILED=1
+        fi
+    else
+        echo "✗ No Gradle wrapper/system Gradle or Maven wrapper found"
+        FAILED=1
+    fi
+fi
+
+# Swift (SwiftPM & Xcode)
+if [ -f "Package.swift" ] || compgen -G "*.xcodeproj" >/dev/null || compgen -G "*.xcworkspace" >/dev/null; then
+    echo "--- Swift project detected ---"
+
+    if [ -f ".swiftlint.yml" ] && command -v swiftlint &>/dev/null; then
+        echo "Running swiftlint..."
+        if swiftlint lint --strict 2>&1; then
+            echo "✓ Lint passed"
+            PASSED=$((PASSED + 1))
+        else
+            echo "✗ Lint failed"
+            FAILED=1
+        fi
+    fi
+
+    if [ -f "Package.swift" ]; then
+        if command -v swift &>/dev/null; then
+            echo "Running swift build..."
+            if swift build 2>&1; then
+                echo "✓ Build passed"
+                PASSED=$((PASSED + 1))
+            else
+                echo "✗ Build failed"
+                FAILED=1
+            fi
+
+            echo "Running swift test..."
+            if swift test 2>&1; then
+                echo "✓ Tests passed"
+                PASSED=$((PASSED + 1))
+            else
+                echo "✗ Tests failed"
+                FAILED=1
+            fi
+        else
+            echo "✗ swift toolchain not found"
+            FAILED=1
+        fi
+    else
+        if command -v xcodebuild &>/dev/null && command -v python3 &>/dev/null; then
+            SCHEME=$(xcodebuild -list -json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+schemes = []
+for section in ("project", "workspace"):
+    schemes.extend(data.get(section, {}).get("schemes", []) or [])
+for scheme in schemes:
+    if "test" in scheme.lower():
+        print(scheme)
+        sys.exit(0)
+if schemes:
+    print(schemes[0])
+' 2>/dev/null || true)
+            if [ -n "$SCHEME" ]; then
+                echo "Running xcodebuild test -scheme $SCHEME..."
+                if xcodebuild test -scheme "$SCHEME" 2>&1; then
+                    echo "✓ Tests passed"
+                    PASSED=$((PASSED + 1))
+                else
+                    echo "✗ Tests failed"
+                    FAILED=1
+                fi
+            else
+                echo "✗ No discoverable Xcode scheme — cannot verify (no pass claimed)"
+                FAILED=1
+            fi
+        else
+            echo "✗ xcodebuild unavailable — cannot verify Xcode project (no pass claimed)"
+            FAILED=1
+        fi
+    fi
+fi
+
+# Dart & Flutter (pubspec.yaml content decides which)
+if [ -f "pubspec.yaml" ]; then
+    if grep -qE "sdk:[[:space:]]*flutter" pubspec.yaml 2>/dev/null || grep -qE "^[[:space:]]*flutter:[[:space:]]*$" pubspec.yaml 2>/dev/null; then
+        DART_TOOL="flutter"
+        echo "--- Flutter project detected ---"
+    else
+        DART_TOOL="dart"
+        echo "--- Dart project detected ---"
+    fi
+
+    if command -v $DART_TOOL &>/dev/null; then
+        echo "Running $DART_TOOL analyze..."
+        if $DART_TOOL analyze 2>&1; then
+            echo "✓ Analyze passed"
+            PASSED=$((PASSED + 1))
+        else
+            echo "✗ Analyze failed"
+            FAILED=1
+        fi
+
+        if find test -name "*_test.dart" -print -quit 2>/dev/null | grep -q .; then
+            echo "Running $DART_TOOL test..."
+            if $DART_TOOL test 2>&1; then
+                echo "✓ Tests passed"
+                PASSED=$((PASSED + 1))
+            else
+                echo "✗ Tests failed"
+                FAILED=1
+            fi
+        else
+            skip_required "No Dart or Flutter tests discovered under test/"
+        fi
+    else
+        echo "✗ $DART_TOOL toolchain not found"
+        FAILED=1
+    fi
+fi
+
 # --- Summary ---
 echo ""
-if [ $FAILED -eq 0 ]; then
-    echo "=== All checks passed ==="
-else
-    echo "=== Some checks failed — see above ==="
+if ((FAILED)); then
+    echo "=== FAIL: one or more checks failed ==="
     exit 1
+elif ((UNVERIFIED || PASSED == 0)); then
+    echo "=== UNVERIFIED: $PASSED checks passed, verification incomplete ==="
+    exit 2
+else
+    echo "=== All $PASSED executed checks passed ==="
 fi

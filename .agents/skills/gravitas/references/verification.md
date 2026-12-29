@@ -76,10 +76,7 @@ assumed from language. Empty catalog means "say so", not "invent commands".
 ## Requirement-Evidence States
 
 Each criterion is PENDING, SUPPORTED, PASS, FAIL, BLOCKED, or
-UNVERIFIABLE (`gravitas summarize` shows the matrix). Only fresh
-Gravitas-owned validator PASS gates completion -- evidence predating the
-final mutation is stale and must be re-run. Non-owned evidence
-(SUPPORTED) never opens the gate.
+UNVERIFIABLE. Record the state against each criterion in the ledger. Only a fresh PASS from the validator assigned to that criterion gates completion. Rerun evidence predating the final relevant change. Mark indirect evidence SUPPORTED.
 
 ## Reproduction-First Debugging
 
@@ -88,48 +85,21 @@ symptom -> reproduce -> record failing evidence -> localize -> patch
        -> rerun the SAME reproduction -> regression verification
 ```
 
-```bash
-# 1. Confirm the bug with a reproducer (must FAIL before the fix)
-gravitas repro --session-dir <dir> --criterion-id AC-1 --phase before -- ./repro.sh
-# 2. Patch, then rerun the same reproducer (must PASS after)
-gravitas repro --session-dir <dir> --criterion-id AC-1 --phase after -- ./repro.sh
-```
+Run the reproduction command from the plan, capture its failing output, then rerun the same command after the fix. Record both results under the relevant acceptance criterion. If a prerequisite prevents reproduction, record why and mark the criterion UNVERIFIABLE.
 
-A bug is not confirmed because code "looks suspicious". When reproduction
-is impossible, record why instead of fabricating one:
+## Boundary cases for strict verification
 
-```bash
-gravitas repro --session-dir <dir> --criterion-id AC-1 --unreproducible \
-  --reason "requires production payment hardware"
-```
-
-This stores UNVERIFIABLE, which blocks the finish gate until the contract
-is explicitly amended. Confidence is reduced, honestly.
-
-## Adversarial Edge Cases (strict/security work)
-
-For security, auth, algorithms, and stateful behavior, expand seeds into
-deterministic boundary variants and execute them through a trusted project
-validator; surprises become regression tests:
-
-```bash
-gravitas edge-cases --seeds '["5", "", []]'
-gravitas validator --session-dir <dir> --validator-id unit --criterion-id AC-1 -- ./run_case.sh
-```
-
-Trigger selectively: strict/deep mode, repeated repairs, high
-uncertainty. Development tests and hidden benchmark validators stay
-separate; self-review never counts as correctness evidence.
+Expand seed inputs into deterministic boundary cases and run them using the project validator. Preserve unexpected cases as regressions. Keep development checks separate from acceptance evidence when they cover different criteria.
 
 ## When Self-Review Is Acceptable
 
 Only as supplementary evidence when no test runner is available, the change is purely cosmetic, or the validator cannot run in current environment. State the limitation explicitly:
 Note: test runner unavailable in this environment. Diff review only.
-VERDICT: CONDITIONAL PASS -- requires human test execution before merge.
+VERDICT: UNVERIFIED -- test execution is still required.
 
 ## Completion Gating
 
-The Stop hook will not allow task completion until:
+Before reporting completion, confirm that:
 - All acceptance criteria have evidence entries in the ledger
 - Required validators have been observed to run
 - No known failures are unresolved

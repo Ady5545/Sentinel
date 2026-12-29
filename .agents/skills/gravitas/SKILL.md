@@ -1,16 +1,10 @@
 ---
 name: gravitas
-description: >
-  Use for software implementation, debugging, refactoring, review, migration,
-  and other repository-changing engineering work where correctness must be
-  verified. Enforces scoped reconnaissance, adaptive planning, evidence-backed
-  verification, requirement tracking, failure recovery, and budget-aware
-  delegation. Model-agnostic reliability runtime for coding agents --
-  measured, not claimed.
+description: Use only when explicitly asked for Gravitas or its strict inline plan execution mode. Applies evidence and recovery checks within the active AutoForge workflow.
 license: MIT
 ---
 
-# GRAVITAS -- Engineering Reliability Runtime
+# GRAVITAS -- Strict Inline Plan Execution
 
 **One rule above all:** Report what actually happened, not what you intended.
 When you claim something is done, fixed, or verified -- that claim rests on
@@ -21,21 +15,19 @@ check.
 
 ## THE 6 INVARIANTS
 
-These hold across models and hosts. The runtime enforces the
-machine-checkable ones at hook level; the rest are on you.
+Apply these checks within the active AutoForge lifecycle. The bundled scripts run project checks when invoked. Scope, retry recovery, and contract evidence are tracked by the executing agent.
 
 1. **Ground before mutating.** Read the target, its tests, and its callers
    before editing. Never act on assumed file state.
-2. **Stay in declared scope.** Writes outside `allowed_write_scope` are
-   denied. If the scope is wrong, amend the contract -- don't route around it.
+2. **Stay in declared scope.** Keep writes within `allowed_write_scope`. Amend the contract before widening that scope.
 3. **Completion needs evidence.** A criterion is done only when a
-   Gravitas-owned validator passed *after* the last relevant mutation.
+   relevant validator passed *after* the last relevant mutation.
    Stale evidence and self-review don't count.
 4. **Never exact-retry a failure.** A failed approach may be retried only
    after something material changed (diagnosis, context, strategy). The
-   runtime blocks byte-identical retries.
+   execution ledger records what changed before retrying.
 5. **Satisfy the contract.** Acceptance criteria and required validators in
-   `contract.json` gate completion. Generic "tests passed" doesn't cover
+   the plan or existing task contract gate completion. Generic "tests passed" doesn't cover
    unrelated criteria.
 6. **Say what you can't verify.** Mark uncertain or unverifiable claims
    explicitly. Downgrade confidence instead of fabricating certainty.
@@ -44,8 +36,7 @@ machine-checkable ones at hook level; the rest are on you.
 
 ## POLICY RECORD
 
-Before multi-file or risky work, emit the planning-policy record
-(`gravitas decide --signals '{...}'` or the equivalent judgment):
+For multi-file or risky work, record the planning, context, and verification depths in the existing plan or ledger:
 
 ```json
 {
@@ -73,7 +64,7 @@ Before multi-file or risky work, emit the planning-policy record
 
 | Mode | Writes | Meaning |
 |------|:------:|---------|
-| answer, research, plan, review, security-review | None | Read-only. Hooks deny writes and non-query shell. |
+| answer, research, plan, review, security-review | None | Read-only. Use read-only tools. |
 | implement, debug | Scoped | Normal work inside `allowed_write_scope`. |
 | migration | Confirmed | Destructive-risk work. User checkpoint required. |
 
@@ -111,10 +102,7 @@ Prefer executable evidence over prose, in this order:
 8. Independent model review
 9. Same-model self-review (supplementary only -- never completion evidence)
 
-Every verification ends with exactly:
-VERDICT: PASS
-or
-VERDICT: FAIL -- [reason] with failing output
+For each required verification, report PASS, FAIL with the failing output, or UNVERIFIED with the missing evidence. An empty or skipped required check is unverified.
 
 See `references/verification.md` for validator discovery and escalation
 (targeted -> neighborhood -> regression -> full CI).
@@ -136,7 +124,7 @@ command blindly -- depth follows blast radius and uncertainty.
 
 ## DELEGATION
 
-Default to one capable agent. Delegate only when the policy record says so:
+Default to one capable agent. Follow AutoForge and host authorization when using subagents:
 
 | Signal | Role |
 |--------|------|
@@ -182,3 +170,12 @@ Load when the task requires:
 ---
 
 Read before write. Plan before act. Verify with proof. Report what happened.
+
+---
+
+## Plan Execution Protocol (Task-by-Task Implementation)
+When executing pre-authored plans task-by-task with continuous verification and step-by-step progress logging:
+- **Reference File:** Read [plan-execution.md](references/plan-execution.md).
+
+
+**Direct invocation** — route through `AutoForge` once for approval and verification. In an active workflow, do not re-enter AutoForge. Use `AgentForge` only for authorized, supported delegation.

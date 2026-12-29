@@ -10,8 +10,6 @@ Sophistication = knowing when NOT to orchestrate.
 
 ### Investigator
 
-File: plugins/gravitas-antigravity/agents/investigator.md
-
 Spawn when:
 - Uncertainty is high and solution space is genuinely unclear
 - Codebase or subsystem is unfamiliar and requires broad exploration
@@ -23,8 +21,6 @@ Do NOT spawn when:
 - Recon is straightforward and bounded
 
 ### Verifier
-
-File: plugins/gravitas-antigravity/agents/verifier.md
 
 Spawn when:
 - Risk is medium or high (Tier 1+ by classification)
@@ -38,8 +34,6 @@ Do NOT spawn when:
 
 ### Impact Auditor
 
-File: plugins/gravitas-antigravity/agents/impact-auditor.md
-
 Spawn when:
 - A public API or interface is being changed
 - A shared abstraction (utility, middleware, base class) is modified
@@ -49,6 +43,10 @@ Do NOT spawn when:
 - Change is internal/private with no external consumers
 - Caller graph has already been fully reviewed in recon
 - Scope is well-bounded and self-contained
+
+## Worker Briefs
+
+Brief every role with the [AgentForge handoff contract](../../AgentForge/references/handoff-contracts.md): it carries the routing-complete line and file ownership. Keep one committing worker per worktree: each concurrent writer gets a separate worktree and branch, otherwise serialize writes ([parallel dispatch rules](../../AgentForge/dispatching-parallel-agents/SKILL.md)).
 
 ## Simple Task Rule
 
